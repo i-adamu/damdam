@@ -1344,6 +1344,19 @@ codes requires a configured Resend sender. Staging only sends when an explicit
 `IDENTITY_PILOT_RECIPIENT` is configured with the sending key. The pilot
 gateway keeps all identity endpoints private.
 
+For the private browser beta, keep the owner in `IDENTITY_PILOT_RECIPIENT`.
+The optional staging API setting `IDENTITY_PILOT_INVITEES` is a JSON array
+of exact lowercase email addresses. It defaults to `[]`. To admit a tester,
+apply the API configuration and permit the same address in Cloudflare Access
+for the private app. Keep both lists separate from the public waitlist.
+The tester requests their own code. Adding an address sends no message and
+grants no credit or calling permission.
+
+Remove the tester from both lists and reload the API configuration to block
+pending codes, authenticated API requests and refreshes while removed.
+The gateway session and DamDam session are separate. Revoke both sessions
+before readmitting a previously removed address if the old tokens are still valid.
+
 ### Throttling
 
 Per identifier **and per flow**, applied *before* the existence lookup so the

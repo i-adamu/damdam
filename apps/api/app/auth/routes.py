@@ -249,7 +249,11 @@ def request_email_login(
     """Send the same response for email signup and returning login."""
     with request.app.state.session_factory() as session:
         _identity(request).request_authentication(
-            session, IdentifierKind.EMAIL, payload.email, payload.locale
+            session,
+            IdentifierKind.EMAIL,
+            payload.email,
+            payload.locale,
+            allowed_email=request.app.state.settings.pilot_login_allowed,
         )
         session.commit()
     return IdentityMessageResponse(message=translate("identity_sent", payload.locale))
@@ -262,9 +266,12 @@ def confirm_email_login(
     """Prove mailbox control, then create or authenticate the account."""
     clock = cast(Callable[[], datetime], request.app.state.clock)
     with request.app.state.session_factory() as session:
+        allowed = request.app.state.settings.pilot_login_allowed
         user, is_new_user = _identity(request).complete_authentication(
-            session, payload.token
+            session, payload.token, allowed_email=allowed
         )
+        if not allowed(user.email):
+            raise IdentityError("identity_token_invalid")
         pair = _service(request).tokens.issue(session, user, clock())
         session.commit()
         session.refresh(user)

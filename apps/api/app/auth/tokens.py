@@ -192,6 +192,7 @@ class TokenService:
             user is None
             or user.status != UserStatus.ACTIVE
             or user.auth_version != token_version
+            or not self.settings.pilot_login_allowed(user.email)
         ):
             raise InvalidRefreshTokenError
 

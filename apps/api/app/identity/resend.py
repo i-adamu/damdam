@@ -45,7 +45,14 @@ class ResendIdentityTransport:
                 cfg.app_env == "production"
                 or (
                     cfg.app_env == "staging"
-                    and request.value == cfg.identity_pilot_recipient
+                    and cfg.identity_pilot_recipient
+                    and (
+                        request.value == cfg.identity_pilot_recipient
+                        or (
+                            request.purpose is IdentityTokenPurpose.AUTHENTICATE
+                            and request.value in cfg.identity_pilot_invitees
+                        )
+                    )
                 )
             )
         ):

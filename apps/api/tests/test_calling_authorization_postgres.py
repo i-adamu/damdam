@@ -1225,7 +1225,9 @@ def test_owner_pilot_concurrent_click_and_replay(engine, session, clock):
     assert len(session.exec(select(Reservation)).all()) == 1
 
 
-def test_owner_pilot_audio_needs_auth_and_answer(engine, session, monkeypatch):
+def test_owner_pilot_audio_needs_auth_and_answer(
+    engine, session, monkeypatch, settings
+):
     import base64
     import time
     from types import SimpleNamespace
@@ -1260,8 +1262,10 @@ def test_owner_pilot_audio_needs_auth_and_answer(engine, session, monkeypatch):
 
     api = FastAPI()
     api.state.session_factory = lambda: Session(engine)
+    settings.app_env = "staging"
+    settings.identity_pilot_recipient = user.email
     api.state.otp_service = SimpleNamespace(
-        tokens=SimpleNamespace(decode_access_identity=decode)
+        tokens=SimpleNamespace(decode_access_identity=decode, settings=settings)
     )
     api.state.pin_service = SimpleNamespace(clock=utc_now)
     api.state.call_charging_service = CallChargingService(pilot.ledger)

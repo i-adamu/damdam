@@ -501,3 +501,76 @@ def test_identity_delivery_failures_remain_private(api, transport, monkeypatch):
     assert failed.status_code == 503
     assert failed.json()["error"] == "identity_delivery_unavailable"
     assert UNKNOWN_EMAIL not in failed.text
+
+
+def test_invited_browser_logins_are_independent_and_revocable(api, transport):
+    settings = api.state.settings
+    settings.app_env = "staging"
+    settings.identity_pilot_recipient = "hello@damdam.tel"
+    settings.identity_pilot_invitees = frozenset({VICTIM_EMAIL, UNKNOWN_EMAIL})
+    client = _anonymous(api)
+    login = "/v1/auth/email/login/"
+
+    def request_code(address):
+        response = client.post(login + "request", json={"email": address})
+        assert response.status_code == 200
+        return response.json()
+
+    def finish(token):
+        return client.post(login + "confirm", json={"token": token})
+
+    hidden = request_code("not-invited@example.test")
+    assert not transport.sent
+    sessions = []
+    for email in (settings.identity_pilot_recipient, VICTIM_EMAIL, UNKNOWN_EMAIL):
+        assert request_code(email.upper()) == hidden
+        assert transport.sent[-1].value == email
+        completed = finish(transport.last_token())
+        assert completed.status_code == 200
+        assert completed.json()["user"]["phone_number"] is None
+        sessions.append(completed.json())
+    assert len({item["user"]["id"] for item in sessions}) == 3
+
+    def current(index):
+        return get_current_user(
+            SimpleNamespace(app=api),
+            HTTPAuthorizationCredentials(
+                scheme="Bearer", credentials=sessions[index]["access_token"]
+            ),
+        )
+
+    assert current(1).email == VICTIM_EMAIL
+    settings.identity_pilot_invitees = frozenset({UNKNOWN_EMAIL})
+    with pytest.raises(PINError):
+        current(1)
+    assert current(0).email == settings.identity_pilot_recipient
+    assert current(2).email == UNKNOWN_EMAIL
+    refresh = client.post(
+        "/v1/auth/token/refresh", json={"refresh_token": sessions[1]["refresh_token"]}
+    )
+    assert refresh.status_code == 401
+
+
+def test_pilot_invitation_removed_before_code_confirmation(api, transport):
+    settings = api.state.settings
+    settings.app_env = "staging"
+    settings.identity_pilot_recipient = "hello@damdam.tel"
+    settings.identity_pilot_invitees = frozenset({VICTIM_EMAIL})
+    client = _anonymous(api)
+    path = "/v1/auth/email/login/"
+    client.post(path + "request", json={"email": VICTIM_EMAIL})
+    settings.identity_pilot_invitees = frozenset()
+    result = client.post(path + "confirm", json={"token": transport.last_token()})
+    assert result.status_code == 400
+    assert "access_token" not in result.json()
+
+
+def test_pilot_throttles_invited_and_unlisted_addresses_equally(api, transport):
+    api.state.settings.app_env = "staging"
+    api.state.settings.identity_pilot_recipient = VICTIM_EMAIL
+    client = _anonymous(api)
+    path = "/v1/auth/email/login/request"
+    for address in (UNKNOWN_EMAIL, VICTIM_EMAIL):
+        assert client.post(path, json={"email": address}).status_code == 200
+        assert client.post(path, json={"email": address}).status_code == 429
+    assert [message.value for message in transport.sent] == [VICTIM_EMAIL]

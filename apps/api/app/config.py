@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     notification_timeout_seconds: int = 10
     resend_api_key: str = ""
     identity_pilot_recipient: str = ""
+    # Exact email addresses in staging only, provisioned separately from the
+    # public waiting list. Never include this private list in a browser build.
+    identity_pilot_invitees: frozenset[str] = Field(
+        default_factory=frozenset, repr=False
+    )
     resend_from_email: str = "DamDam <operators@damdam.app>"
     whatsapp_access_token: str = ""
     whatsapp_phone_number_id: str = ""
@@ -328,6 +333,33 @@ class Settings(BaseSettings):
         if problems:
             raise ValueError(
                 "APP_ENV=production refuses this configuration: " + "; ".join(problems)
+            )
+        return self
+
+    def pilot_login_allowed(self, email: str | None) -> bool:
+        if self.app_env != "staging":
+            return True
+        if not self.identity_pilot_recipient:
+            return False
+        return bool(email) and (
+            email == self.identity_pilot_recipient
+            or email in self.identity_pilot_invitees
+        )
+
+    @model_validator(mode="after")
+    def check_pilot_invitees(self) -> "Settings":
+        if self.identity_pilot_invitees and (
+            self.app_env != "staging"
+            or not self.identity_pilot_recipient
+            or any(
+                address != address.lower()
+                or len(address) > 255
+                or not re.fullmatch(r"[^@\s,;<>*]+@[^@\s,;<>*]+\.[^@\s,;<>*]+", address)
+                for address in self.identity_pilot_invitees
+            )
+        ):
+            raise ValueError(
+                "Pilot invites need staging, an owner and exact lowercase emails"
             )
         return self
 
