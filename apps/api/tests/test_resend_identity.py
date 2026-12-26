@@ -126,6 +126,7 @@ def test_invitation_configuration_is_explicit(pilot):
     assert Settings.model_validate(cfg).pilot_login_allowed("invited@example.test")
     for changes in (
         {"app_env": "test"},
+        {"identity_pilot_credit_recipient": "someone-else@example.test"},
         {"identity_pilot_recipient": ""},
         {"identity_pilot_invitees": ["*@example.test"]},
         {"identity_pilot_invitees": ["two@example.test,three@example.test"]},

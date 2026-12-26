@@ -1352,6 +1352,15 @@ for the private app. Keep both lists separate from the public waitlist.
 The tester requests their own code. Adding an address sends no message and
 grants no credit or calling permission.
 
+The separate staging setting `IDENTITY_PILOT_CREDIT_RECIPIENT` defaults
+to empty. It can only select the sole invited address. When configured,
+confirmed login with that verified primary address posts a one-time USD 0.50
+noncash credit. One journal reference covers both login and relay startup.
+A new login or a restarted relay cannot replenish spent credit. The pilot
+still requires a separately enabled, time-limited server relay bound to that
+account, caller ID and destination. It allows one attempt with a 90-second
+pickup window, a 30-second talk limit and no retries.
+
 Remove the tester from both lists and reload the API configuration to block
 pending codes, authenticated API requests and refreshes while removed.
 The gateway session and DamDam session are separate. Revoke both sessions

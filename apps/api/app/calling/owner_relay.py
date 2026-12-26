@@ -327,14 +327,28 @@ def create() -> FastAPI:
     if not secret["key"] or secret["app"] != cfg.telnyx_call_control_application_id:
         raise RuntimeError("wrong owner application")
     with app.state.session_factory() as db:
-        user = db.exec(select(User).where(User.email == OWNER)).one()
-        pilot = OwnerPilot(
-            user.id,
-            secret["number"],
-            secret["caller"],
-            datetime.fromisoformat(secret["expires"]),
-            retest=secret.get("retest") is True,
-        )
+        expiry = datetime.fromisoformat(secret["expires"])
+        if "guest_id" in secret:
+            if secret.get("retest") or secret.get("spend_cap_usd") != "0.50":
+                raise RuntimeError("invalid guest grant")
+            pilot = OwnerPilot.for_invitee(
+                db,
+                cfg,
+                UUID(secret["guest_id"]),
+                secret["number"],
+                secret["caller"],
+                expiry,
+            )
+            user = db.get_one(User, pilot.owner)
+        else:
+            user = db.exec(select(User).where(User.email == OWNER)).one()
+            pilot = OwnerPilot(
+                user.id,
+                secret["number"],
+                secret["caller"],
+                expiry,
+                retest=secret.get("retest") is True,
+            )
         pilot.prepare(db, user)
         db.commit()
     return service(Relay(app, pilot, MediaDial(pilot, secret["app"], secret["key"])))

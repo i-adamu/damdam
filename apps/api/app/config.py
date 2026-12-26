@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     identity_pilot_invitees: frozenset[str] = Field(
         default_factory=frozenset, repr=False
     )
+    identity_pilot_credit_recipient: str = Field(default="", repr=False)
     resend_from_email: str = "DamDam <operators@damdam.app>"
     whatsapp_access_token: str = ""
     whatsapp_phone_number_id: str = ""
@@ -348,6 +349,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_pilot_invitees(self) -> "Settings":
+        recipient = self.identity_pilot_credit_recipient
+        if recipient and (
+            self.identity_pilot_invitees != frozenset({recipient})
+            or recipient == self.identity_pilot_recipient
+        ):
+            raise ValueError("Pilot credit must name the single invited guest")
         if self.identity_pilot_invitees and (
             self.app_env != "staging"
             or not self.identity_pilot_recipient
