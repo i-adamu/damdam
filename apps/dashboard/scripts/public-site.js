@@ -79,27 +79,77 @@
     };
   }
   for(const a of document.querySelectorAll('a[href^="mailto:"]')) a.onclick=()=>count('contact');
-  let scriptReady,widget;
-  function challenge() {
-    if (!scriptReady) scriptReady=new Promise((resolve,reject)=>{
-      const script=document.createElement('script');
-      script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-      script.onload=()=>{
-        if (window.turnstile?.render) resolve();
-        else {scriptReady=undefined;reject(new Error('Check unavailable'));}
-      };
-      script.onerror=()=>{scriptReady=undefined;reject(new Error('Unavailable'));};
-      document.head.append(script);
-    });
-    return scriptReady.then(()=>new Promise((resolve,reject)=>{
-      widget=window.turnstile.render('#check',{
-        sitekey:form.dataset.sitekey, action:'early_access',language:locale,
-        size:'flexible',appearance:'interaction-only',retry:'never',
-        callback:resolve,'error-callback':()=>{reject(new Error('Check failed'));return true;},
-        'expired-callback':()=>reject(new Error('Expired')),
-        'timeout-callback':()=>reject(new Error('Timeout'))
+  const fr=locale==='fr';
+  const messages=fr?{
+    check:'Terminez la vérification ci-dessous.',
+    blocked:'Vérification indisponible. Autorisez challenges.cloudflare.com ou essayez un autre navigateur.',
+    retry:'Nouvelle tentative de vérification…',
+    verify:'La vérification a échoué. Réessayez dans votre navigateur habituel.',
+    save:'Envoi en cours…',
+    unknown:'Envoi non confirmé. Vous pouvez réessayer avec la même adresse.',
+    mail:'Demander une invitation par e-mail'
+  }:{
+    check:'Complete the security check below.',
+    blocked:'The check could not load. Allow challenges.cloudflare.com or try another browser.',
+    retry:'Restarting the security check…',
+    verify:'The security check did not finish. Try again in your regular browser.',
+    save:'Submitting your request…',
+    unknown:'We couldn’t confirm your request. You can retry with the same address.',
+    mail:'Request an invitation by email'
+  };
+  const check=$('#check');
+  function problem(message){
+    const link=document.createElement('a');
+    link.href='mailto:hello@damdam.tel?subject='+encodeURIComponent(fr?'Accès anticipé à DamDam':'DamDam early access');
+    link.textContent=messages.mail;
+    status.replaceChildren(message+' ',link);
+  }
+  async function loadCheck(){
+    if(window.turnstile?.render)return;
+    const script=document.createElement('script');
+    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    let timer;
+    try {
+      await new Promise((resolve,reject)=>{
+        timer=setTimeout(reject,20000);
+        script.onload=()=>window.turnstile?.render?resolve():reject();
+        script.onerror=()=>reject();
+        document.head.append(script);
       });
-    }));
+    } finally {
+      clearTimeout(timer);
+      script.onload=script.onerror=null;
+      if(!window.turnstile?.render)script.remove();
+    }
+  }
+  async function challenge(){
+    for(let attempt=0;attempt<2;attempt++){
+      let widget,timer;
+      try{
+        status.textContent=messages.check;
+        const token=await new Promise((resolve,reject)=>{
+          timer=setTimeout(()=>reject('timeout'),120000);
+          widget=window.turnstile.render('#check',{
+            sitekey:form.dataset.sitekey,action:'early_access',language:locale,
+            size:'flexible',appearance:'always',retry:'never',
+            callback:resolve,
+            'error-callback':()=>{reject('retry');return true;},
+            'expired-callback':()=>reject('retry'),
+            'timeout-callback':()=>reject('timeout'),
+            'before-interactive-callback':()=>check.scrollIntoView({block:'center'})
+          });
+        });
+        if(!token)throw Error();
+        return token;
+      }catch(error){
+        if(attempt||error!=='retry')throw Error();
+      }finally{
+        clearTimeout(timer);
+        if(widget!=null)window.turnstile.remove(widget);
+      }
+      status.textContent=messages.retry;
+      await new Promise(resolve=>setTimeout(resolve,1500));
+    }
   }
   email.oninput=()=>{
     email.removeAttribute('aria-invalid');
@@ -119,25 +169,33 @@
     form.setAttribute('aria-busy','true');
     status.textContent=form.dataset.wait;
     button.disabled=email.disabled=kind.disabled=true;
-    let saved=false,timer;
+    let saved=false,timer,phase='blocked';
     try{
-      const token=await Promise.race([challenge(),new Promise((_,reject)=>{
-        timer=setTimeout(()=>reject(new Error('Timeout')),90000);
-      })]);
+      await loadCheck();
+      phase='verify';
+      const token=await challenge();
+      phase='unknown';
+      status.textContent=messages.save;
+      const controller=new AbortController();
+      timer=setTimeout(()=>controller.abort(),20000);
       const response=await fetch('/early-access',{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',
-        headers:{'Content-Type':'application/json'},signal:AbortSignal.timeout(15000),
+        headers:{'Content-Type':'application/json'},signal:controller.signal,redirect:'error',
         body:JSON.stringify({email:address,kind:kind.value,locale,website:$('#website').value,token})});
       saved=response.status===204;
-      status.textContent=saved?form.dataset.success:response.status===429?form.dataset.limit:response.status===400?form.dataset.invalid:form.dataset.error;
-      if(saved){form.reset();button.hidden=true;}
-    }catch{status.textContent=form.dataset.error;}
+      if(saved){
+        status.textContent=form.dataset.success;
+        form.reset();
+        button.hidden=true;
+      }else if(response.status===400)status.textContent=form.dataset.invalid;
+      else if(response.status===429)status.textContent=form.dataset.limit;
+      else problem(response.status===403?messages.verify:messages.unknown);
+    }catch{problem(messages[phase]);}
     finally{
       clearTimeout(timer);
       form.removeAttribute('aria-busy');
       status.dataset.state=saved?'success':'error';
       if(!saved)button.disabled=email.disabled=kind.disabled=false;
       status.focus();
-      if(widget!=null){window.turnstile.remove(widget);widget=undefined;}
     }
   };
 })();
