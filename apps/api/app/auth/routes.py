@@ -272,6 +272,11 @@ def confirm_email_login(
         )
         if not allowed(user.email):
             raise IdentityError("identity_token_invalid")
+        settings = request.app.state.settings
+        if settings.identity_pilot_credit_recipient:
+            from app.calling.owner import credit_verified_invitee
+
+            credit_verified_invitee(session, settings, user)
         pair = _service(request).tokens.issue(session, user, clock())
         session.commit()
         session.refresh(user)

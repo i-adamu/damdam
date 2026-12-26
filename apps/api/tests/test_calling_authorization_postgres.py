@@ -1422,3 +1422,125 @@ def test_owner_pilot_retest_requires_prior_settlement_and_same_pair(session, clo
         with pytest.raises(CallAuthorizationError):
             pilot.claim(session, user, first.number)
     assert len(session.exec(select(CallAttempt)).all()) == 2
+
+
+def test_invited_call_exact_verified_identity_single_credit_and_attempt(
+    session, settings, clock, ledger
+):
+    from app.calling.owner import OwnerPilot
+    from app.identity.models import AccountIdentifier, IdentifierKind
+
+    guest, owner = _user(session), _user(session)
+    guest.email, owner.email = "guest@example.test", "hello@damdam.tel"
+    settings.app_env = "staging"
+    settings.identity_pilot_recipient = owner.email
+    settings.identity_pilot_invitees = frozenset({guest.email})
+    settings.identity_pilot_credit_recipient = guest.email
+    session.add_all([guest, owner])
+    session.commit()
+
+    def issue():
+        return OwnerPilot.for_invitee(
+            session,
+            settings,
+            guest.id,
+            "+2348031234567",
+            "+2348031234568",
+            clock() + timedelta(minutes=20),
+            clock=clock,
+        )
+
+    with pytest.raises(CallAuthorizationError):
+        issue()
+    session.add(
+        AccountIdentifier(
+            user_id=guest.id,
+            kind=IdentifierKind.EMAIL,
+            value=guest.email,
+            is_primary=True,
+            verified_at=clock(),
+        )
+    )
+    session.commit()
+    settings.identity_pilot_invitees = frozenset()
+    with pytest.raises(CallAuthorizationError):
+        issue()
+    settings.identity_pilot_invitees = frozenset({guest.email})
+    settings.calling_live_routes_enabled = True
+    with pytest.raises(CallAuthorizationError):
+        issue()
+    settings.calling_live_routes_enabled = False
+    pilot = issue()
+    with pytest.raises(CallAuthorizationError):
+        pilot.credit(session, owner)
+    for _ in range(2):
+        pilot.credit(session, guest)
+        session.commit()
+    accounts = session.exec(
+        select(LedgerAccount).where(LedgerAccount.kind == AccountKind.SERVICE_CREDIT)
+    ).all()
+    assert len(accounts) == 1 and accounts[0].owner_user_id == guest.id
+    assert ledger.available(session, accounts[0]) == Decimal("0.50")
+    with pytest.raises(CallAuthorizationError):
+        pilot.prepare(session, owner)
+    pilot.prepare(session, guest)
+    session.commit()
+    for person, number in ((owner, pilot.number), (guest, pilot.caller)):
+        with pytest.raises(CallAuthorizationError):
+            pilot.claim(session, person, number)
+    assert not session.exec(select(Reservation)).all()
+    assert pilot.quote(session, guest, pilot.number).max_seconds == 30
+    attempt = pilot.claim(session, guest, pilot.number)
+    session.commit()
+    assert attempt.identity_e164 == pilot.caller and attempt.owner_user_id == guest.id
+    assert attempt.max_charge_amount == Decimal("0.50")
+    with pytest.raises(CallAuthorizationError):
+        issue().claim(session, guest, pilot.number)
+    assert len(session.exec(select(Reservation)).all()) == 1
+
+
+def test_invited_call_credit_after_confirmed_login_only(
+    session, engine, settings, redis_client, providers, scheduler, ledger, clock
+):
+    from fastapi.testclient import TestClient
+
+    from app.identity.delivery import RecordingDeliveryTransport
+    from app.main import create_app
+
+    address = "tester@example.test"
+    settings.app_env = "staging"
+    settings.identity_pilot_recipient = "hello@damdam.tel"
+    settings.identity_pilot_invitees = frozenset({address})
+    settings.identity_pilot_credit_recipient = address
+    mail = RecordingDeliveryTransport()
+    api = create_app(
+        settings=settings,
+        redis_client=redis_client,
+        providers=providers,
+        scheduler=scheduler,
+        identity_transport=mail,
+        session_factory=lambda: Session(engine),
+        clock=clock,
+    )
+    with TestClient(api) as client:
+        path = "/v1/auth/email/login/"
+        for email in ("hello@damdam.tel", address, address):
+            assert (
+                client.post(path + "request", json={"email": email}).status_code == 200
+            )
+            if len(mail.sent) < 3:
+                assert not session.exec(select(LedgerAccount)).all()
+            token = mail.last_token()
+            result = client.post(path + "confirm", json={"token": token})
+            assert result.status_code == 200
+            assert (
+                client.post(path + "confirm", json={"token": token}).status_code == 400
+            )
+            clock.advance(seconds=120)
+    rows = session.exec(
+        select(LedgerAccount).where(LedgerAccount.kind == AccountKind.SERVICE_CREDIT)
+    ).all()
+    assert len(rows) == 1
+    assert rows[0].owner_user_id == UUID(result.json()["user"]["id"])
+    assert ledger.available(session, rows[0]) == Decimal("0.50")
+    assert not session.exec(select(CallAttempt)).all()
