@@ -88,6 +88,47 @@ def test_staging_requires_explicit_recipient(pilot):
         create_app(settings=pilot).state.identity_transport, ResendIdentityTransport
     )
     pilot.identity_pilot_recipient = ""
+    assert not pilot.pilot_login_allowed("hello@damdam.tel")
     assert isinstance(
         create_app(settings=pilot).state.identity_transport, NullDeliveryTransport
     )
+
+
+def test_invited_address_can_only_receive_its_own_login(monkeypatch, pilot):
+    invited = "tester@example.test"
+    pilot.identity_pilot_invitees = frozenset({invited})
+    sent = []
+
+    def submit(url, **kw):
+        sent.append(kw["json"]["to"])
+        return httpx.Response(200, json={"id": "sent"})
+
+    monkeypatch.setattr(httpx, "post", submit)
+    transport = ResendIdentityTransport(pilot)
+    transport.send(replace(message(), value=invited))
+    for change in (
+        {"value": "other@example.test"},
+        {"value": invited, "purpose": IdentityTokenPurpose.RECOVER_ACCOUNT},
+        {"value": invited, "purpose": IdentityTokenPurpose.VERIFY_IDENTIFIER},
+    ):
+        with pytest.raises(IdentityDeliveryError):
+            transport.send(replace(message(), **change))
+    assert sent == [[invited]]
+
+
+def test_invitation_configuration_is_explicit(pilot):
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    cfg = pilot.model_dump()
+    cfg["identity_pilot_invitees"] = ["invited@example.test"]
+    assert Settings.model_validate(cfg).pilot_login_allowed("invited@example.test")
+    for changes in (
+        {"app_env": "test"},
+        {"identity_pilot_recipient": ""},
+        {"identity_pilot_invitees": ["*@example.test"]},
+        {"identity_pilot_invitees": ["two@example.test,three@example.test"]},
+    ):
+        with pytest.raises(ValidationError):
+            Settings.model_validate(cfg | changes)

@@ -42,6 +42,7 @@ def get_current_user(
             user is None
             or user.status != UserStatus.ACTIVE
             or user.auth_version != identity.auth_version
+            or not token_service.settings.pilot_login_allowed(user.email)
         ):
             raise PINError("invalid_access_token")
         state = getattr(request, "state", None)

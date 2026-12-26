@@ -469,6 +469,8 @@ class IdentityService:
         kind: IdentifierKind,
         value: str,
         locale: Locale = Locale.EN,
+        *,
+        allowed_email: Callable[[str], bool] | None = None,
     ) -> None:
         """Send a uniform magic link for both signup and login.
 
@@ -477,6 +479,8 @@ class IdentityService:
         """
         normalized = normalize(kind, value)
         self._check_send_limit(kind, normalized, IdentityTokenPurpose.AUTHENTICATE)
+        if allowed_email is not None and not allowed_email(normalized):
+            return
         identifier = session.exec(
             select(AccountIdentifier).where(
                 AccountIdentifier.kind == kind,
@@ -505,7 +509,12 @@ class IdentityService:
         )
 
     def complete_authentication(
-        self, session: Session, raw: str, now: datetime | None = None
+        self,
+        session: Session,
+        raw: str,
+        now: datetime | None = None,
+        *,
+        allowed_email: Callable[[str], bool] | None = None,
     ) -> tuple[User, bool]:
         """Authenticate an existing email owner or create one account.
 
@@ -515,7 +524,9 @@ class IdentityService:
         """
         moment = now or self.clock()
         token = self._consume(session, raw, IdentityTokenPurpose.AUTHENTICATE, moment)
-        if token.target_kind is not IdentifierKind.EMAIL:
+        if token.target_kind is not IdentifierKind.EMAIL or (
+            allowed_email is not None and not allowed_email(token.target_value)
+        ):
             raise IdentityError("identity_token_invalid")
 
         identifier = session.exec(
