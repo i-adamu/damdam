@@ -14,15 +14,17 @@ it.each(["/v1", "https://api.example.test/v1"])(
     const { requestConsumerSignIn, confirmConsumerSignIn } = await import("./consumerAuth");
     const { listCalls } = await import("./callingClient");
     const request = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(Response.json({ message: "Check your email" }))
+      .mockResolvedValueOnce(Response.json({ message: "Check your email", challenge: "test-only" }))
       .mockResolvedValueOnce(Response.json({ access_token: "example", user: { id: "test" } }))
       .mockResolvedValueOnce(Response.json({ attempts: [] }));
     vi.stubGlobal("fetch", request);
 
     await expect(listCalls()).rejects.toThrow();
     expect(request).not.toHaveBeenCalled();
-    await requestConsumerSignIn("pilot@example.test", "en");
-    await confirmConsumerSignIn("test-only");
+    const challenge = await requestConsumerSignIn("pilot@example.test", "en");
+    await confirmConsumerSignIn(challenge, "00123");
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toMatchObject({ numeric_code: true });
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toEqual({ token: "test-only.00123" });
     await listCalls(20, "NGN");
 
     expect(request.mock.calls.map(([url]) => url)).toEqual([

@@ -509,11 +509,11 @@
       "intro": "Les appels utilisent votre compte DamDam personnel. Une connexion opérateur ou personnel interne n'ouvre pas cette page.",
       "emailLabel": "Adresse e-mail",
       "send": "Recevoir un code par e-mail",
-      "sent": "Nous avons envoyé un code de connexion à cette adresse si un compte existe.",
+      "sent": "Consultez vos e-mails et saisissez le dernier code dans cet onglet sous 5 minutes.",
       "connectionFailed": "Connexion à DamDam impossible. Vérifiez votre connexion, rechargez la page et reconnectez-vous si nécessaire.",
-      "codeLabel": "Code de connexion",
+      "codeLabel": "Code de connexion à 5 chiffres",
       "confirm": "Se connecter",
-      "failed": "Ce code de connexion n'a pas fonctionné. Demandez-en un nouveau.",
+      "failed": "Vérifiez le dernier code. Après 3 essais, attendez 5 minutes et demandez un nouveau code.",
       "signOut": "Se déconnecter"
     },
     "input": {

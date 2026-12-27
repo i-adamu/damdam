@@ -1525,12 +1525,15 @@ def test_invited_call_credit_after_confirmed_login_only(
     with TestClient(api) as client:
         path = "/v1/auth/email/login/"
         for email in ("hello@damdam.tel", address, address):
-            assert (
-                client.post(path + "request", json={"email": email}).status_code == 200
+            sent = client.post(
+                path + "request", json={"email": email, "numeric_code": True}
             )
+            assert sent.status_code == 200
             if len(mail.sent) < 3:
                 assert not session.exec(select(LedgerAccount)).all()
-            token = mail.last_token()
+            code = mail.last_token()
+            assert len(code) == 5 and code.isascii() and code.isdigit()
+            token = sent.json()["challenge"] + "." + code
             result = client.post(path + "confirm", json={"token": token})
             assert result.status_code == 200
             assert (

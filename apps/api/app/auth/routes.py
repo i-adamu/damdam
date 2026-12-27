@@ -32,6 +32,8 @@ from app.identity.models import IdentifierKind
 from app.identity.resend import IdentityDeliveryError
 from app.identity.schemas import (
     EmailIdentifierRequest,
+    EmailLoginRequest,
+    EmailLoginResponse,
     IdentityMessageResponse,
     IdentityTokenRequest,
     RecoverySessionResponse,
@@ -242,21 +244,28 @@ def confirm_email_verification(
     return IdentityMessageResponse(message=translate("identity_verified", Locale.EN))
 
 
-@router.post("/email/login/request", response_model=IdentityMessageResponse)
+@router.post(
+    "/email/login/request",
+    response_model=EmailLoginResponse,
+    response_model_exclude_none=True,
+)
 def request_email_login(
-    payload: EmailIdentifierRequest, request: Request
-) -> IdentityMessageResponse:
+    payload: EmailLoginRequest, request: Request
+) -> EmailLoginResponse:
     """Send the same response for email signup and returning login."""
     with request.app.state.session_factory() as session:
-        _identity(request).request_authentication(
+        challenge = _identity(request).request_authentication(
             session,
             IdentifierKind.EMAIL,
             payload.email,
             payload.locale,
             allowed_email=request.app.state.settings.pilot_login_allowed,
+            numeric_code=payload.numeric_code,
         )
         session.commit()
-    return IdentityMessageResponse(message=translate("identity_sent", payload.locale))
+    return EmailLoginResponse(
+        message=translate("identity_sent", payload.locale), challenge=challenge
+    )
 
 
 @router.post("/email/login/confirm", response_model=AuthResponse)

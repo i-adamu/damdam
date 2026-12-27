@@ -574,3 +574,61 @@ def test_pilot_throttles_invited_and_unlisted_addresses_equally(api, transport):
         assert client.post(path, json={"email": address}).status_code == 200
         assert client.post(path, json={"email": address}).status_code == 429
     assert [message.value for message in transport.sent] == [VICTIM_EMAIL]
+
+
+def test_numeric_login_binds_code_to_request_and_expires(
+    api, transport, clock, monkeypatch
+):
+    monkeypatch.setattr("app.identity.service.secrets.randbelow", lambda _: 42)
+    client = _anonymous(api)
+    path = "/v1/auth/email/login/"
+
+    def request(address):
+        response = client.post(
+            path + "request", json={"email": address, "numeric_code": True}
+        )
+        assert response.status_code == 200
+        assert set(response.json()) == {"message", "challenge"}
+        return response.json()["challenge"]
+
+    def confirm(challenge, code="00042"):
+        return client.post(path + "confirm", json={"token": f"{challenge}.{code}"})
+
+    first = request(VICTIM_EMAIL)
+    assert transport.last_token() == "00042"
+    other = request(UNKNOWN_EMAIL)
+    assert other != first
+    assert confirm(other).json()["user"]["email"] == UNKNOWN_EMAIL
+    assert confirm(other).status_code == 400
+    clock.advance(seconds=61)
+    latest = request(VICTIM_EMAIL)
+    assert confirm(first).status_code == 400
+    clock.advance(seconds=300)
+    assert confirm(latest).status_code == 400
+
+
+def test_numeric_login_limits_guesses_across_resends(api, transport, clock):
+    client = _anonymous(api)
+    path = "/v1/auth/email/login/"
+
+    def request():
+        result = client.post(
+            path + "request", json={"email": VICTIM_EMAIL, "numeric_code": True}
+        )
+        return result.json()["challenge"], transport.last_token()
+
+    challenge, code = request()
+    wrong = "00000" if code != "00000" else "00001"
+    for _ in range(3):
+        assert (
+            client.post(
+                path + "confirm", json={"token": f"{challenge}.{wrong}"}
+            ).status_code
+            == 400
+        )
+    clock.advance(seconds=65)
+    challenge, code = request()
+    token = f"{challenge}.{code}"
+    assert client.post(path + "confirm", json={"token": token}).status_code == 400
+    clock.advance(seconds=240)
+    assert client.post(path + "confirm", json={"token": token}).status_code == 200

@@ -144,8 +144,8 @@ export default function CallsPage() {
 function ConsumerSignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const t = useTranslations("calling");
   const [email, setEmail] = useState("");
-  const [token, setToken] = useState("");
-  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [challenge, setChallenge] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -154,8 +154,8 @@ function ConsumerSignIn({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true);
     setError("");
     try {
-      await requestConsumerSignIn(email.trim(), getClientLocale());
-      setSent(true);
+      setChallenge(await requestConsumerSignIn(email.trim(), getClientLocale()));
+      setCode("");
     } catch (caught) {
       setError(caught instanceof Error && !(caught instanceof TypeError)
         ? caught.message
@@ -170,7 +170,7 @@ function ConsumerSignIn({ onSignedIn }: { onSignedIn: () => void }) {
     setBusy(true);
     setError("");
     try {
-      await confirmConsumerSignIn(token.trim());
+      await confirmConsumerSignIn(challenge, code);
       onSignedIn();
     } catch (caught) {
       setError(t(caught instanceof TypeError ? "signIn.connectionFailed" : "signIn.failed"));
@@ -195,13 +195,19 @@ function ConsumerSignIn({ onSignedIn }: { onSignedIn: () => void }) {
             type="email"
             required
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            disabled={busy}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              setChallenge("");
+              setCode("");
+              setError("");
+            }}
           />
           <button type="submit" data-testid="calls-send-code" disabled={busy}>
             {t("signIn.send")}
           </button>
         </form>
-        {sent ? (
+        {challenge ? (
           <>
             {/* Identical whether or not the account exists — chunk 06's rule. */}
             <p role="status" data-testid="calls-code-sent">
@@ -213,10 +219,15 @@ function ConsumerSignIn({ onSignedIn }: { onSignedIn: () => void }) {
                 id="calls-token"
                 data-testid="calls-token"
                 required
-                value={token}
-                onChange={(event) => setToken(event.target.value)}
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                pattern="[0-9]{5}"
+                maxLength={5}
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
               />
-              <button type="submit" data-testid="calls-confirm" disabled={busy}>
+              <button type="submit" data-testid="calls-confirm" disabled={busy || !/^[0-9]{5}$/.test(code)}>
                 {t("signIn.confirm")}
               </button>
             </form>

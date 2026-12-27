@@ -50,19 +50,24 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 export async function requestConsumerSignIn(
   email: string,
   locale: "en" | "fr",
-): Promise<void> {
-  await post<{ message: string }>("/auth/email/login/request", { email, locale });
+): Promise<string> {
+  const { challenge } = await post<{ challenge: string }>("/auth/email/login/request", {
+    email, locale, numeric_code: true,
+  });
+  if (!challenge) throw new Error(clientMessage("common.errors.generic"));
+  return challenge;
 }
 
 /**
- * Exchange the emailed token for a session.
+ * Exchange the tab’s challenge and emailed code for a session.
  *
  * The refresh token is deliberately **not stored**. This area is short-lived by
  * design — a calling credential on a shared machine should expire with the tab,
  * not be silently renewable — and a refresh token in browser storage is the
  * thing that would make it renewable.
  */
-export async function confirmConsumerSignIn(token: string): Promise<void> {
+export async function confirmConsumerSignIn(challenge: string, code: string): Promise<void> {
+  const token = `${challenge}.${code}`;
   const result = await post<AuthResponse>("/auth/email/login/confirm", { token });
   writeConsumerSession({
     accessToken: result.access_token,

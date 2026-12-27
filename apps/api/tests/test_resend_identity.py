@@ -133,3 +133,23 @@ def test_invitation_configuration_is_explicit(pilot):
     ):
         with pytest.raises(ValidationError):
             Settings.model_validate(cfg | changes)
+
+
+def test_numeric_code_delivery_keys_are_per_message(monkeypatch, pilot):
+    sent = []
+
+    def submit(url, **kwargs):
+        sent.append(kwargs)
+        return httpx.Response(200, json={"id": "provider-id"})
+
+    monkeypatch.setattr(httpx, "post", submit)
+    transport = ResendIdentityTransport(pilot)
+    first = replace(message(), token="00123")
+    transport.send(first)
+    transport.send(first)
+    transport.send(replace(message(), token="00123"))
+    keys = [item["headers"]["Idempotency-Key"] for item in sent]
+    assert keys[0] == keys[1] != keys[2]
+    for item in sent:
+        assert "00123" in item["json"]["text"]
+        assert "5 minutes" in item["json"]["html"]
