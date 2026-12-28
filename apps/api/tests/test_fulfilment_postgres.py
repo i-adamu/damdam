@@ -523,7 +523,7 @@ class TestOutbox:
 
         session.refresh(message)
         assert message.status is OutboxStatus.PENDING
-        assert message.available_at.replace(tzinfo=timezone.utc) > NOW
+        assert message.available_at.astimezone(timezone.utc) > NOW
         assert message.last_error == "supplier unavailable"
 
     def test_a_poison_message_is_dead_lettered_not_retried_forever(
