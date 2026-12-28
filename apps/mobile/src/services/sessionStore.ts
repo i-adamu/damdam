@@ -81,6 +81,16 @@ async function writeState(session: PersistedSession): Promise<void> {
   });
 }
 
+// Keep read/modify/write operations in order, including across sign-out.
+// A failed Keychain operation must not block later sign-ins.
+let pending = Promise.resolve();
+
+function updateStore<T>(operation: () => Promise<T>): Promise<T> {
+  const result = pending.then(operation);
+  pending = result.then(() => undefined, () => undefined);
+  return result;
+}
+
 /** Called on login/activation success and whenever the OTP-recovery path issues fresh tokens. */
 export async function saveSession(
   session: Omit<PersistedSession, 'lastActiveAt'> & { lastActiveAt?: string },
@@ -89,16 +99,26 @@ export async function saveSession(
     ...session,
     lastActiveAt: session.lastActiveAt ?? new Date().toISOString(),
   };
-  await writeState(next);
-  return next;
+  return updateStore(async () => {
+    await writeState(next);
+    return next;
+  });
 }
 
 export async function loadSession(): Promise<PersistedSession | null> {
+  await pending;
   return readState();
 }
 
-export async function clearSession(): Promise<void> {
-  await Keychain.resetGenericPassword({ service: SERVICE });
+export async function clearSession(expectedRefreshToken?: string): Promise<boolean> {
+  return updateStore(async () => {
+    if (expectedRefreshToken !== undefined &&
+        (await readState())?.refreshToken !== expectedRefreshToken) {
+      return false;
+    }
+    await Keychain.resetGenericPassword({ service: SERVICE });
+    return true;
+  });
 }
 
 /**
@@ -110,18 +130,22 @@ export async function clearSession(): Promise<void> {
  */
 export async function touchSession(
   patch: Partial<Omit<PersistedSession, 'lastActiveAt'>> = {},
+  expectedRefreshToken?: string,
 ): Promise<PersistedSession | null> {
-  const current = await readState();
-  if (!current) {
-    return null;
-  }
-  const next: PersistedSession = {
-    ...current,
-    ...patch,
-    lastActiveAt: new Date().toISOString(),
-  };
-  await writeState(next);
-  return next;
+  return updateStore(async () => {
+    const current = await readState();
+    if (!current || (expectedRefreshToken !== undefined &&
+        current.refreshToken !== expectedRefreshToken)) {
+      return null;
+    }
+    const next: PersistedSession = {
+      ...current,
+      ...patch,
+      lastActiveAt: new Date().toISOString(),
+    };
+    await writeState(next);
+    return next;
+  });
 }
 
 /**
@@ -132,5 +156,5 @@ export async function touchSession(
  */
 export function isSessionExpired(lastActiveAt: string, now: number = Date.now()): boolean {
   const lastActiveMs = new Date(lastActiveAt).getTime();
-  return now - lastActiveMs >= SESSION_INACTIVITY_LIMIT_MS;
+  return !Number.isFinite(lastActiveMs) || now - lastActiveMs >= SESSION_INACTIVITY_LIMIT_MS;
 }

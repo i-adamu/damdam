@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { refreshSession } from '../api/authClient';
 import { getMyPackages } from '../api/packagesClient';
-import { SESSION_INACTIVITY_LIMIT_MS } from '../services/sessionStore';
+import { loadSession, SESSION_INACTIVITY_LIMIT_MS } from '../services/sessionStore';
 import { PENDING_ORDER_KEY } from '../services/pendingOrder';
 import { shouldRequirePinAfterBackground, useSessionGate } from './useSessionGate';
 
@@ -302,6 +302,33 @@ describe('periodic in-foreground refresh (AC-23.2: token must not go stale durin
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it.each(['success', 'invalid'])('ignores a late %s refresh after switching accounts', async outcome => {
+    let finish!: () => void;
+    mockRefreshSession.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finish = () => {
+        if (outcome === 'success') {
+          resolve({ access_token: 'old-access', refresh_token: 'old-refresh' });
+        } else {
+          const { OtpApiError } = jest.requireActual('../api/authClient');
+          reject(new OtpApiError('invalid_refresh_token', 'Expired'));
+        }
+      };
+    }));
+    const { result } = await renderHook(() => useSessionGate());
+    await waitFor(() => expect(result.current.phase).toBe('onboarding'));
+    await act(async () => { await result.current.onOnboarded(BASE_SESSION); });
+    await act(async () => { await jest.advanceTimersByTimeAsync(12 * 60 * 1000); });
+    const other = {
+      ...BASE_SESSION, userId: 'other', accessToken: 'other-access', refreshToken: 'other-refresh',
+    };
+    await act(async () => { await result.current.onSignedOut(); });
+    await act(async () => { await result.current.onOnboarded(other); });
+    await act(async () => { finish(); });
+    expect(result.current.phase).toBe('authenticated');
+    expect(result.current.session).toMatchObject(other);
+    expect(await loadSession()).toMatchObject(other);
   });
 
   it('refreshes the access token on a timer without ever backgrounding or cold-starting', async () => {

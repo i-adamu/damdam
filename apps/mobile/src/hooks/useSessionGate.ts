@@ -111,7 +111,7 @@ async function attemptRefresh(
     const touched = await touchSession({
       accessToken: refreshed.access_token,
       refreshToken: refreshed.refresh_token,
-    });
+    }, refreshToken);
     return { outcome: 'refreshed', session: touched };
   } catch (error) {
     if (error instanceof OtpApiError && error.code === 'invalid_refresh_token') {
@@ -178,13 +178,26 @@ export function useSessionGate(): UseSessionGateResult {
     setPhase('authenticated');
   }, []);
 
-  const onSignedOut = useCallback(async () => {
-    await clearSession();
+  const endSession = useCallback(async (expectedRefreshToken?: string) => {
+    if (!(await clearSession(expectedRefreshToken))) {
+      return;
+    }
     await clearAccountScopedState();
     await clearPendingOrder();
     setSession(null);
     setPhase('onboarding');
   }, []);
+
+  const onSignedOut = useCallback(() => endSession(), [endSession]);
+
+  const refreshCurrent = useCallback(async (refreshToken: string) => {
+    const result = await attemptRefresh(refreshToken);
+    if (result.outcome === 'invalid') {
+      await endSession(refreshToken);
+    } else if (result.session) {
+      setSession(toActiveSession(result.session));
+    }
+  }, [endSession]);
 
   const onPinUnlocked = useCallback(
     async (recovered?: AuthResponse) => {
@@ -232,18 +245,9 @@ export function useSessionGate(): UseSessionGateResult {
       // Proactive refresh so a resumed session starts with a fresh
       // access token rather than one that may be near its 15-minute
       // server-side TTL.
-      const result = await attemptRefresh(touched.refreshToken);
-      if (result.outcome === 'invalid') {
-        await clearSession();
-        await clearAccountScopedState();
-        await clearPendingOrder();
-        setSession(null);
-        setPhase('onboarding');
-      } else if (result.session) {
-        setSession(toActiveSession(result.session));
-      }
+      await refreshCurrent(touched.refreshToken);
     },
-    [session],
+    [session, refreshCurrent],
   );
 
   useEffect(() => {
@@ -268,11 +272,7 @@ export function useSessionGate(): UseSessionGateResult {
         (async () => {
           const current = await loadSession();
           if (!current || isSessionExpired(current.lastActiveAt)) {
-            await clearSession();
-            await clearAccountScopedState();
-            await clearPendingOrder();
-            setSession(null);
-            setPhase('onboarding');
+            await endSession(current?.refreshToken);
             return;
           }
           if (
@@ -290,7 +290,7 @@ export function useSessionGate(): UseSessionGateResult {
       },
     );
     return () => subscription.remove();
-  }, [phase]);
+  }, [phase, endSession]);
 
   // AC-23.2 in spirit ("don't force re-login") extends to not letting the
   // access token silently go stale during a long continuously-foregrounded
@@ -309,27 +309,14 @@ export function useSessionGate(): UseSessionGateResult {
           return;
         }
         if (isSessionExpired(current.lastActiveAt)) {
-          await clearSession();
-          await clearAccountScopedState();
-          await clearPendingOrder();
-          setSession(null);
-          setPhase('onboarding');
+          await endSession(current.refreshToken);
           return;
         }
-        const result = await attemptRefresh(current.refreshToken);
-        if (result.outcome === 'invalid') {
-          await clearSession();
-          await clearAccountScopedState();
-          await clearPendingOrder();
-          setSession(null);
-          setPhase('onboarding');
-        } else if (result.session) {
-          setSession(toActiveSession(result.session));
-        }
+        await refreshCurrent(current.refreshToken);
       })();
     }, FOREGROUND_REFRESH_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, [phase]);
+  }, [phase, endSession, refreshCurrent]);
 
   return { phase, session, onOnboarded, onPinUnlocked, onSignedOut };
 }
