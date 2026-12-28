@@ -7,25 +7,13 @@ without becoming a required account key.
 
 from datetime import datetime
 from enum import Enum
-from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import Column, DateTime, ForeignKey, Index, String, text
-from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field, SQLModel
 
 from app.auth.models import utc_now
-
-
-def _enum(enum_type: type[Enum], name: str) -> "Column[Any]":
-    return Column(
-        SAEnum(
-            enum_type,
-            name=name,
-            values_callable=lambda choices: [choice.value for choice in choices],
-        ),
-        nullable=False,
-    )
+from app.db_columns import enum_column as _enum
 
 
 class IdentifierKind(str, Enum):

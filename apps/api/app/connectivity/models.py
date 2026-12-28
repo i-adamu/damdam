@@ -21,7 +21,6 @@ The legacy `esim_profiles` table is untouched and keeps its history.
 
 from datetime import datetime
 from enum import Enum
-from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -38,34 +37,10 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field, SQLModel
 
 from app.auth.models import utc_now
-
-
-def _enum(enum_type: type[Enum], name: str, default: Enum) -> "Column[Any]":
-    return Column(
-        SAEnum(
-            enum_type,
-            name=name,
-            values_callable=lambda choices: [choice.value for choice in choices],
-        ),
-        nullable=False,
-        server_default=default.value,
-    )
-
-
-def _enum_required(enum_type: type[Enum], name: str) -> "Column[Any]":
-    """An enum column with no default. Used where there is no sensible one."""
-    return Column(
-        SAEnum(
-            enum_type,
-            name=name,
-            values_callable=lambda choices: [choice.value for choice in choices],
-        ),
-        nullable=False,
-    )
+from app.db_columns import enum_column as _enum
 
 
 class InstallationState(str, Enum):
@@ -409,7 +384,7 @@ class CarrierLineAction(SQLModel, table=True):
     )
     provider: str = Field(sa_column=Column(String(32), nullable=False))
     kind: LineActionKind = Field(
-        sa_column=_enum_required(LineActionKind, "line_action_kind")
+        sa_column=_enum(LineActionKind, "line_action_kind")
     )
     state: LineActionState = Field(
         default=LineActionState.REQUESTED,
