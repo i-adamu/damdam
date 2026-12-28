@@ -45,6 +45,9 @@ class SOSNotificationEvent(str, Enum):
 
 class SOSAlert(SQLModel, table=True):
     __tablename__ = "sos_alerts"
+    __table_args__ = (
+        UniqueConstraint("client_generated_id"),
+    )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     user_id: UUID | None = Field(
@@ -91,6 +94,9 @@ class SOSAlert(SQLModel, table=True):
 class SOSNotification(SQLModel, table=True):
     __tablename__ = "sos_notifications"
     __table_args__ = (
+        UniqueConstraint(
+            "whatsapp_message_id", name="uq_sos_notifications_whatsapp_message_id"
+        ),
         UniqueConstraint(
             "sos_alert_id", "channel", "event", name="uq_sos_notification_event_channel"
         ),
@@ -151,7 +157,7 @@ class SOSNotification(SQLModel, table=True):
     # SMS_FAMILY row becomes eligible.
     whatsapp_message_id: str | None = Field(
         default=None,
-        sa_column=Column(String(255), nullable=True, unique=True, index=True),
+        sa_column=Column(String(255), nullable=True, index=True),
     )
     whatsapp_delivered_at: datetime | None = Field(
         default=None, sa_column=Column(DateTime(timezone=True), nullable=True)

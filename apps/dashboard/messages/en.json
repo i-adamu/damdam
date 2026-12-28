@@ -507,6 +507,7 @@
     "signIn": {
       "heading": "Sign in to call",
       "intro": "Calling uses your personal DamDam account. An operator or staff sign-in does not open this page.",
+      "storageRequired": "Allow site storage in this browser to sign in, then try again.",
       "emailLabel": "Email address",
       "send": "Email me a sign-in code",
       "sent": "Check your email and enter the latest code in this tab within 5 minutes.",

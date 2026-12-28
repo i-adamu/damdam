@@ -16,6 +16,7 @@ import {
   type EligibilityView,
 } from "@/lib/callingClient";
 import {
+  canStoreConsumerSession,
   clearConsumerSession,
   readOrCreateCallingDeviceId,
   readConsumerSession,
@@ -151,6 +152,10 @@ function ConsumerSignIn({ onSignedIn }: { onSignedIn: () => void }) {
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canStoreConsumerSession()) {
+      setError(t("signIn.storageRequired"));
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -167,6 +172,10 @@ function ConsumerSignIn({ onSignedIn }: { onSignedIn: () => void }) {
 
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canStoreConsumerSession()) {
+      setError(t("signIn.storageRequired"));
+      return;
+    }
     setBusy(true);
     setError("");
     try {

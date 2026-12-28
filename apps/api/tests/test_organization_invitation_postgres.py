@@ -289,7 +289,7 @@ def test_expiry_is_exclusive_at_the_exact_boundary(
     joiner = _user(session, "late", INVITED)
     session.commit()
 
-    clock.value = issued.invitation.expires_at.replace(tzinfo=timezone.utc)
+    clock.value = issued.invitation.expires_at.astimezone(timezone.utc)
     with pytest.raises(InvitationError) as excinfo:
         service.accept_by_token(session, user=joiner, token=issued.token)
     assert excinfo.value.code == "invitation_expired"

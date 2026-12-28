@@ -12,7 +12,7 @@ of them are caught by exercising the happy path.
 
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from threading import Barrier
 from uuid import uuid4
 
@@ -450,7 +450,7 @@ def test_seeded_membership_records_when_it_started(session, service):
     _, members = _seed(session, service, {"owner": OrganizationRole.OWNER})
     joined = members["owner"].joined_at
     assert joined is not None
-    assert joined.replace(tzinfo=timezone.utc) - NOW < timedelta(seconds=1)
+    assert joined == NOW
 
 
 # --- what else a revoked membership takes with it -------------------------

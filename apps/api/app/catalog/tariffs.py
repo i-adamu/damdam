@@ -22,7 +22,6 @@ from, so a later change cannot rewrite what somebody was quoted — the same rul
 from datetime import datetime
 from decimal import Decimal
 from enum import Enum
-from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -36,26 +35,12 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field, SQLModel
 
 from app.auth.models import utc_now
 from app.catalog.market import PublicationStatus
+from app.db_columns import enum_column as _enum
 from app.money import currency_check, currency_column, money_column, rate_column
-
-
-def _enum(
-    enum_type: type[Enum], name: str, default: Enum | None = None
-) -> "Column[Any]":
-    return Column(
-        SAEnum(
-            enum_type,
-            name=name,
-            values_callable=lambda choices: [choice.value for choice in choices],
-        ),
-        nullable=False,
-        server_default=None if default is None else default.value,
-    )
 
 
 class OriginKind(str, Enum):

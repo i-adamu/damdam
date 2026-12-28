@@ -3943,3 +3943,14 @@ credit movements to the expected payer, amount, direction, event and currency.
 Plan revenue is reconciled separately. The existing dispute adjustment and
 exception workflow still applies. A clawback policy for chargebacks remains
 open under D5.
+
+## 6.64 Amendment — Align ORM metadata with deployed migrations (US-28)
+
+The migrations through `0045_calling_credit` remain authoritative. The ORM
+now records the existing refresh-token delete cascades, device compatibility
+user index, support reference constraint, and separate unique constraints and
+indexes on eSIM, voice and retained historical notification tables. Alembic
+loads the complete model registry when comparing schemas. The populated
+upgrade test checks for unexpected changes at head.
+
+This amendment changes no deployed table or data. No migration is required.

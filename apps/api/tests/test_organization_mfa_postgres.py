@@ -470,7 +470,7 @@ def test_a_step_up_expires(session, mfa, memberships, clock):
     )
     session.commit()
 
-    clock.value = elevation.expires_at.replace(tzinfo=timezone.utc)
+    clock.value = elevation.expires_at.astimezone(timezone.utc)
     with pytest.raises(MembershipError) as excinfo:
         memberships.require_permission(
             session,

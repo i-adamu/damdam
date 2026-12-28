@@ -721,7 +721,11 @@ class CallChargingService:
                     ),
                 ),
             )
-            .order_by(col(CallDeadline.due_at))
+            .order_by(
+                col(CallDeadline.due_at),
+                col(CallDeadline.attempts),
+                col(CallDeadline.id),
+            )
             .limit(limit)
             .with_for_update(skip_locked=True)
         ).all()
@@ -785,6 +789,10 @@ class CallChargingService:
         deadline that keeps failing is visible as a number rather than as
         silence.
         """
+        # Keep retries eligible immediately but behind work that was already
+        # overdue. Otherwise a full batch of unresolved calls can monopolize
+        # every tick and indefinitely delay other calls' renewal checks.
+        deadline.due_at = self.clock()
         deadline.state = DeadlineState.PENDING
         deadline.claimed_at = None
         deadline.last_detail = detail[:500] if detail else deadline.last_detail

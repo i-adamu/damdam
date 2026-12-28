@@ -57,22 +57,11 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
 )
-from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
 from app.auth.models import utc_now
-
-
-def _enum(enum_type: type[Enum], name: str) -> Column[Any]:
-    return Column(
-        SAEnum(
-            enum_type,
-            name=name,
-            values_callable=lambda choices: [choice.value for choice in choices],
-        ),
-        nullable=False,
-    )
+from app.db_columns import enum_column as _enum
 
 
 def _json(nullable: bool = False) -> Column[Any]:

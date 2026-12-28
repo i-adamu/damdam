@@ -171,3 +171,7 @@ describe('isSessionExpired 30-day inactivity boundary (AC-23.2/AC-23.4)', () => 
     expect(isSessionExpired(new Date(NOW - 5000).toISOString(), NOW)).toBe(false);
   });
 });
+
+it('requires a new login when the stored activity time is malformed', () => {
+  expect(isSessionExpired('invalid-date')).toBe(true);
+});

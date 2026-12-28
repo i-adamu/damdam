@@ -36,7 +36,6 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -48,24 +47,10 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field, SQLModel
 
 from app.auth.models import utc_now
-
-
-def _enum(
-    enum_type: type[Enum], name: str, default: Enum | None = None
-) -> Column[Any]:
-    return Column(
-        SAEnum(
-            enum_type,
-            name=name,
-            values_callable=lambda choices: [choice.value for choice in choices],
-        ),
-        nullable=False,
-        server_default=None if default is None else default.value,
-    )
+from app.db_columns import enum_column as _enum
 
 
 class SessionPlatform(str, Enum):
@@ -197,6 +182,7 @@ class SupportRequest(SQLModel, table=True):
 
     __tablename__ = "support_requests"
     __table_args__ = (
+        UniqueConstraint("reference", name="uq_support_requests_reference"),
         Index("ix_support_requests_user", "user_id", "created_at"),
         Index(
             "ix_support_requests_open",
@@ -218,7 +204,7 @@ class SupportRequest(SQLModel, table=True):
         ),
     )
     reference: str = Field(
-        sa_column=Column(String(20), unique=True, nullable=False, index=True)
+        sa_column=Column(String(20), nullable=False)
     )
     category: SupportCategory = Field(
         sa_column=_enum(SupportCategory, "support_category")

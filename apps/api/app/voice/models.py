@@ -4,7 +4,16 @@ from enum import Enum
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Column, DateTime, ForeignKey, Index, Numeric, String, text
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field, SQLModel
 
@@ -233,13 +242,16 @@ class CallerIdConsent(SQLModel, table=True):
 
 class VoiceCredential(SQLModel, table=True):
     __tablename__ = "voice_credentials"
+    __table_args__ = (
+        UniqueConstraint("user_id"),
+        UniqueConstraint("sip_username"),
+    )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     user_id: UUID = Field(
         sa_column=Column(
             ForeignKey("users.id", ondelete="CASCADE"),
             nullable=False,
-            unique=True,
             index=True,
         )
     )
@@ -247,7 +259,7 @@ class VoiceCredential(SQLModel, table=True):
         sa_column=Column(String(64), unique=True, nullable=False)
     )
     sip_username: str = Field(
-        sa_column=Column(String(128), unique=True, nullable=False, index=True)
+        sa_column=Column(String(128), nullable=False, index=True)
     )
     created_at: datetime = Field(
         sa_column=Column(DateTime(timezone=True), nullable=False)
@@ -256,6 +268,9 @@ class VoiceCredential(SQLModel, table=True):
 
 class CallLog(SQLModel, table=True):
     __tablename__ = "call_logs"
+    __table_args__ = (
+        UniqueConstraint("telnyx_call_leg_id"),
+    )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     user_id: UUID | None = Field(

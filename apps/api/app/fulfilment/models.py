@@ -46,26 +46,12 @@ from sqlalchemy import (
     event,
     text,
 )
-from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.schema import Table
 from sqlmodel import Field, SQLModel
 
 from app.auth.models import utc_now
-
-
-def _enum(
-    enum_type: type[Enum], name: str, default: Enum | None = None
-) -> "Column[Any]":
-    return Column(
-        SAEnum(
-            enum_type,
-            name=name,
-            values_callable=lambda choices: [choice.value for choice in choices],
-        ),
-        nullable=False,
-        server_default=None if default is None else default.value,
-    )
+from app.db_columns import enum_column as _enum
 
 
 def _json() -> "Column[Any]":

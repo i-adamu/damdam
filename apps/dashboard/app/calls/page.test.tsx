@@ -556,3 +556,20 @@ it("ignores late USD quotes and balance responses after switching to NGN", async
   expect(screen.queryByTestId("calls-rate")).toBeNull();
   expect(screen.getByTestId("calls-place")).toBeDisabled();
 });
+
+it("warns before requesting a code if this tab cannot store a session", async () => {
+  render(<CallsPage />);
+  fireEvent.change(await screen.findByTestId("calls-email"), {
+    target: { value: "pilot@example.test" },
+  });
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("Storage blocked", "QuotaExceededError");
+  });
+  try {
+    fireEvent.click(screen.getByTestId("calls-send-code"));
+    expect(auth.requestConsumerSignIn).not.toHaveBeenCalled();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/storage/i);
+  } finally {
+    blocked.mockRestore();
+  }
+});

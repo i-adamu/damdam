@@ -41,7 +41,7 @@ pytestmark = pytest.mark.skipif(
 def _alembic_config(url: str) -> Config:
     config = Config("alembic.ini")
     config.set_main_option("script_location", "migrations")
-    config.set_main_option("sqlalchemy.url", url)
+    config.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
     return config
 
 
@@ -54,7 +54,8 @@ def legacy_url():
     name = f"upgrade_{uuid4().hex[:12]}"
     with admin.connect() as connection:
         connection.execute(text(f'CREATE DATABASE "{name}"'))
-    url = os.environ["TEST_DATABASE_URL"].rsplit("/", 1)[0] + f"/{name}"
+    # Preserve socket directories and connection parameters containing slashes.
+    url = admin.url.set(database=name).render_as_string(hide_password=False)
     previous = os.environ.get("DATABASE_URL")
     os.environ["DATABASE_URL"] = url
     # migrations/env.py resolves the URL through the cached settings, so the
@@ -380,7 +381,10 @@ def test_integrated_upgrade_from_populated_legacy_schema_to_head(legacy_url) -> 
     ids = _seed_legacy(legacy_url)
     before = _snapshot(legacy_url)
 
-    command.upgrade(_alembic_config(legacy_url), "head")
+    config = _alembic_config(legacy_url)
+    command.upgrade(config, "head")
+    # A fresh autogeneration at head must have no schema changes to propose.
+    command.check(config)
 
     assert _snapshot(legacy_url) == before
     engine = create_engine(legacy_url)
