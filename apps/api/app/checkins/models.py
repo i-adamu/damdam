@@ -3,7 +3,15 @@ from decimal import Decimal
 from enum import Enum
 from uuid import UUID, uuid4
 
-from sqlalchemy import Column, DateTime, ForeignKey, Numeric, String, Uuid
+from sqlalchemy import (
+    Column,
+    DateTime,
+    ForeignKey,
+    Numeric,
+    String,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy import Enum as SAEnum
 from sqlmodel import Field, SQLModel
 
@@ -24,6 +32,9 @@ class SmsDeliveryStatus(str, Enum):
 
 class CheckIn(SQLModel, table=True):
     __tablename__ = "check_ins"
+    __table_args__ = (
+        UniqueConstraint("client_generated_id"),
+    )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     user_id: UUID | None = Field(
@@ -56,6 +67,10 @@ class CheckIn(SQLModel, table=True):
 
 class CheckInNotification(SQLModel, table=True):
     __tablename__ = "check_in_notifications"
+    __table_args__ = (
+        UniqueConstraint("check_in_id"),
+        UniqueConstraint("whatsapp_message_id"),
+    )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     check_in_id: UUID = Field(

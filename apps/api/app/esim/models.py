@@ -44,7 +44,9 @@ class DeviceCompatibilityLog(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     user_id: UUID | None = Field(
         default=None,
-        sa_column=Column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa_column=Column(
+            ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+        ),
     )
     # Reuses the "platform" enum type already created for users.platform
     # (0001_us01_auth) rather than a new one — see migration 0011.
@@ -100,13 +102,15 @@ class DeviceCompatibilityLog(SQLModel, table=True):
 
 class EsimProfile(SQLModel, table=True):
     __tablename__ = "esim_profiles"
+    __table_args__ = (
+        UniqueConstraint("package_id"),
+    )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     package_id: UUID = Field(
         sa_column=Column(
             ForeignKey("packages.id", ondelete="CASCADE"),
             nullable=False,
-            unique=True,
             index=True,
         )
     )
@@ -183,13 +187,15 @@ class EsimIssuanceJob(SQLModel, table=True):
     """Persistent retry/admin queue for all-vendor issuance failures."""
 
     __tablename__ = "esim_issuance_jobs"
+    __table_args__ = (
+        UniqueConstraint("package_id"),
+    )
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     package_id: UUID = Field(
         sa_column=Column(
             ForeignKey("packages.id", ondelete="CASCADE"),
             nullable=False,
-            unique=True,
             index=True,
         )
     )

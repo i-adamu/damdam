@@ -4,18 +4,14 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlmodel import SQLModel
 
-from app.auth import models  # noqa: F401
-from app.catalog import models as catalog_models  # noqa: F401
+from app import model_registry  # noqa: F401
 from app.config import get_settings
-from app.connectivity import models as connectivity_models  # noqa: F401
-from app.orders import models as orders_models  # noqa: F401
-from app.packages import models as packages_models  # noqa: F401
-from app.profile import models as profile_models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# ConfigParser treats percent escapes in SQLAlchemy URLs as interpolation.
+config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 target_metadata = SQLModel.metadata
 
 

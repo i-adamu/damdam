@@ -182,6 +182,7 @@ class SupportRequest(SQLModel, table=True):
 
     __tablename__ = "support_requests"
     __table_args__ = (
+        UniqueConstraint("reference", name="uq_support_requests_reference"),
         Index("ix_support_requests_user", "user_id", "created_at"),
         Index(
             "ix_support_requests_open",
@@ -203,7 +204,7 @@ class SupportRequest(SQLModel, table=True):
         ),
     )
     reference: str = Field(
-        sa_column=Column(String(20), unique=True, nullable=False, index=True)
+        sa_column=Column(String(20), nullable=False)
     )
     category: SupportCategory = Field(
         sa_column=_enum(SupportCategory, "support_category")

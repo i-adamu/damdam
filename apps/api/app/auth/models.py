@@ -166,7 +166,11 @@ class RefreshToken(SQLModel, table=True):
     __tablename__ = "refresh_tokens"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
-    user_id: UUID = Field(foreign_key="users.id", index=True)
+    user_id: UUID = Field(
+        sa_column=Column(
+            ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+        )
+    )
     token_hash: str = Field(
         sa_column=Column(String(64), unique=True, nullable=False, index=True)
     )
@@ -307,7 +311,13 @@ class OrganizationRefreshToken(SQLModel, table=True):
     __tablename__ = "organization_refresh_tokens"
 
     id: UUID = Field(default_factory=uuid4, primary_key=True)
-    organization_id: UUID = Field(foreign_key="organizations.id", index=True)
+    organization_id: UUID = Field(
+        sa_column=Column(
+            ForeignKey("organizations.id", ondelete="CASCADE"),
+            nullable=False,
+            index=True,
+        )
+    )
     token_hash: str = Field(
         sa_column=Column(String(64), unique=True, nullable=False, index=True)
     )

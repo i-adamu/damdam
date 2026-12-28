@@ -98,7 +98,7 @@ def test_upgrade_backfills_phone_and_allows_email_only_accounts(legacy_url):
             connection.execute(
                 text(
                     "SELECT column_name, is_nullable FROM information_schema.columns "
-                    "WHERE table_schema = 'public' AND table_name = 'users' "
+                    "WHERE table_schema = current_schema() AND table_name = 'users' "
                     "AND column_name IN ('phone_number', 'platform')"
                 )
             ).all()
@@ -108,7 +108,8 @@ def test_upgrade_backfills_phone_and_allows_email_only_accounts(legacy_url):
                 text(
                     "SELECT enumlabel FROM pg_enum JOIN pg_type "
                     "ON pg_enum.enumtypid = pg_type.oid "
-                    "WHERE typname = 'identity_token_purpose'"
+                    "WHERE typname = 'identity_token_purpose' "
+                    "AND typnamespace = current_schema()::regnamespace"
                 )
             ).scalars()
         )
