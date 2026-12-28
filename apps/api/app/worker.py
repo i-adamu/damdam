@@ -22,6 +22,7 @@ from app.calling.models import (
     CallSupplierCost,
     ChargeBasis,
     DeadlineKind,
+    DeadlineState,
 )
 from app.calling.service import CallAuthorizationService
 from app.calling.telnyx import DisabledCallingAdapter, TelnyxCallingAdapter
@@ -413,13 +414,13 @@ def resolve_due_deadlines() -> int:
     handled = 0
     with factory() as session:
         due = charging.claim_due(session, now=utc_now(), limit=50)
-        claimed = [deadline.id for deadline in due]
+        claimed = [(deadline.id, deadline.attempts) for deadline in due]
         session.commit()
 
-    for deadline_id in claimed:
+    for deadline_id, generation in claimed:
         with factory() as session:
-            deadline = session.get(CallDeadline, deadline_id)
-            if deadline is None:  # pragma: no cover - claimed a moment ago
+            deadline = _lock_claim(session, deadline_id, generation)
+            if deadline is None:
                 continue
             try:
                 _resolve_deadline(session, charging, lifecycle, deadline)
@@ -428,7 +429,7 @@ def resolve_due_deadlines() -> int:
             except Exception:  # noqa: BLE001 - the row must go back either way
                 session.rollback()
                 with factory() as recovery:
-                    row = recovery.get(CallDeadline, deadline_id)
+                    row = _lock_claim(recovery, deadline_id, generation)
                     if row is not None:
                         charging.release_claim(
                             recovery, row, detail="worker failed mid-resolution"
@@ -441,6 +442,25 @@ def resolve_due_deadlines() -> int:
         handled += authorization.expire_unused(session)
         session.commit()
     return handled
+
+
+def _lock_claim(
+    session: Session, deadline_id: UUID, generation: int
+) -> CallDeadline | None:
+    """Only the worker holding the current claim may resolve or release it.
+
+    Other workers can recover the remaining batch while this worker runs.
+    The claim counter also distinguishes a new owner after a rollback.
+    """
+    return session.exec(
+        select(CallDeadline)
+        .where(
+            CallDeadline.id == deadline_id,
+            CallDeadline.state == DeadlineState.CLAIMED,
+            CallDeadline.attempts == generation,
+        )
+        .with_for_update(skip_locked=True)
+    ).first()
 
 
 def _resolve_deadline(

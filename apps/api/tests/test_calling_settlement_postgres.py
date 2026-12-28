@@ -1017,6 +1017,66 @@ class TestSupplierCostIsADifferentNumber:
 
 
 class TestDeadlinesSurviveTheWorker:
+    def test_retry_yields_to_other_overdue_work(
+        self, session, authorization, charging, ledger, clock
+    ):
+        _, _, attempt = _ready_call(session, authorization, charging, ledger, clock)
+        old = charging.schedule(
+            session, attempt, DeadlineKind.UNKNOWN_OUTCOME_REVIEW,
+            clock() - timedelta(minutes=2),
+        )
+        due = charging.schedule(
+            session, attempt, DeadlineKind.RESERVATION_RENEWAL,
+            clock() - timedelta(seconds=1),
+        )
+        assert charging.claim_due(session, limit=1) == [old]
+        charging.release_claim(session, old, detail="still unresolved")
+        assert charging.claim_due(session, limit=1) == [due]
+        assert charging.claim_due(session, limit=1) == [old]
+
+    @pytest.mark.parametrize("completed", [False, True])
+    def test_worker_skips_a_deadline_after_lease_recovery(
+        self, engine, session, authorization, charging, ledger, clock, monkeypatch,
+        completed,
+    ):
+        from app import worker
+
+        _, _, attempt = _ready_call(session, authorization, charging, ledger, clock)
+        stalled = charging.schedule(
+            session, attempt, DeadlineKind.UNKNOWN_OUTCOME_REVIEW,
+            clock() - timedelta(minutes=2),
+        ).id
+        recovered = charging.schedule(
+            session, attempt, DeadlineKind.SUPPLIER_COST_WAIT,
+            clock() - timedelta(seconds=1),
+        ).id
+        session.commit()
+        visits = []
+
+        def interrupt(db, service, lifecycle, deadline):
+            visits.append(deadline.id)
+            if deadline.id == stalled:
+                clock.advance(seconds=charging.claim_timeout_seconds + 1)
+                with Session(engine) as takeover:
+                    batch = charging.claim_due(takeover, now=clock())
+                    other = next(item for item in batch if item.id == recovered)
+                    if completed:
+                        charging.complete(takeover, other, detail="reconciled")
+                    takeover.commit()
+                raise RuntimeError("first resolution failed")
+            service.release_claim(db, deadline, detail="stale worker")
+
+        monkeypatch.setattr(worker, "utc_now", clock)
+        monkeypatch.setattr(
+            worker, "create_session_factory", lambda _: lambda: Session(engine)
+        )
+        monkeypatch.setattr(worker, "_resolve_deadline", interrupt)
+        worker.resolve_due_deadlines.run()
+        assert visits == [stalled]
+        expected = DeadlineState.DONE if completed else DeadlineState.CLAIMED
+        assert session.get(CallDeadline, recovered).state == expected
+        assert session.get(CallDeadline, stalled).state == DeadlineState.PENDING
+
     def test_a_due_deadline_is_claimed_once_by_one_worker(
         self, engine, session, authorization, charging, ledger, clock
     ):
