@@ -36,20 +36,33 @@ function storage(): Storage | null {
   try {
     return window.sessionStorage;
   } catch {
-    // A browser with site data blocked. Calling still works for this page load;
-    // it simply will not survive a refresh, which is the correct degradation.
+    // A blocked tab cannot persist the credential used by callingClient.
     return null;
   }
 }
 
+export function canStoreConsumerSession(): boolean {
+  const probe = "damdam_consumer_storage_probe";
+  try {
+    const store = storage();
+    if (!store) return false;
+    store.setItem(probe, "1");
+    store.removeItem(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function readConsumerSession(): ConsumerSession | null {
-  const store = storage();
-  const accessToken = store?.getItem(ACCESS_TOKEN_KEY);
-  const userId = store?.getItem(USER_ID_KEY);
-  if (!accessToken || !userId) {
+  try {
+    const store = storage();
+    const accessToken = store?.getItem(ACCESS_TOKEN_KEY);
+    const userId = store?.getItem(USER_ID_KEY);
+    return accessToken && userId ? { accessToken, userId } : null;
+  } catch {
     return null;
   }
-  return { accessToken, userId };
 }
 
 /**
@@ -90,8 +103,11 @@ export function readOrCreateCallingDeviceId(): string | null {
 
 export function writeConsumerSession(session: ConsumerSession): void {
   const store = storage();
-  store?.setItem(ACCESS_TOKEN_KEY, session.accessToken);
-  store?.setItem(USER_ID_KEY, session.userId);
+  if (!store) throw new Error("Session storage unavailable");
+  // Publish the token last. A partial write must leave no usable session.
+  store.removeItem(ACCESS_TOKEN_KEY);
+  store.setItem(USER_ID_KEY, session.userId);
+  store.setItem(ACCESS_TOKEN_KEY, session.accessToken);
 }
 
 /**

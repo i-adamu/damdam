@@ -507,6 +507,7 @@
     "signIn": {
       "heading": "Connectez-vous pour appeler",
       "intro": "Les appels utilisent votre compte DamDam personnel. Une connexion opérateur ou personnel interne n'ouvre pas cette page.",
+      "storageRequired": "Autorisez le stockage de données dans ce navigateur pour vous connecter, puis réessayez.",
       "emailLabel": "Adresse e-mail",
       "send": "Recevoir un code par e-mail",
       "sent": "Consultez vos e-mails et saisissez le dernier code dans cet onglet sous 5 minutes.",
