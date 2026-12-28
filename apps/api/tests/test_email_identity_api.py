@@ -632,3 +632,23 @@ def test_numeric_login_limits_guesses_across_resends(api, transport, clock):
     assert client.post(path + "confirm", json={"token": token}).status_code == 400
     clock.advance(seconds=240)
     assert client.post(path + "confirm", json={"token": token}).status_code == 200
+
+
+def test_numeric_login_failed_resend_keeps_last_delivered_code(
+    api, clock, transport, monkeypatch
+):
+    from app.identity.resend import IdentityDeliveryError
+
+    client = _anonymous(api)
+    path = "/v1/auth/email/login/"
+    payload = {"email": VICTIM_EMAIL, "numeric_code": True}
+    first = client.post(path + "request", json=payload)
+    token = first.json()["challenge"] + "." + transport.last_token()
+    clock.advance(seconds=61)
+
+    def failed_delivery(request):
+        raise IdentityDeliveryError()
+
+    monkeypatch.setattr(transport, "send", failed_delivery)
+    assert client.post(path + "request", json=payload).status_code == 503
+    assert client.post(path + "confirm", json={"token": token}).status_code == 200

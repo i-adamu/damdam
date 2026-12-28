@@ -12,7 +12,6 @@ Three rules govern everything here:
 """
 
 import hashlib
-import math
 import re
 import secrets
 from collections.abc import Callable
@@ -31,6 +30,7 @@ from app.auth.models import (
     UserStatus,
     utc_now,
 )
+from app.auth.send_limits import SendThrottled, reserve_send
 from app.identity.delivery import DeliveryRequest, DeliveryTransport
 from app.identity.models import (
     AccountIdentifier,
@@ -113,23 +113,12 @@ class IdentityService:
         # nothing, and sharing one would stop someone linking an address and
         # then recovering with it.
         key = f"identity:sends:{purpose.value}:{kind.value}:{value}"
-        self.redis.zremrangebyscore(key, "-inf", now - 3600)
-        recent = self.redis.zrevrange(key, 0, 0, withscores=True)
-        if recent:
-            elapsed = now - float(recent[0][1])
-            if elapsed < self.send_cooldown_seconds:
-                raise IdentityError(
-                    "identity_send_throttled",
-                    math.ceil(self.send_cooldown_seconds - elapsed),
-                )
-        if self.redis.zcard(key) >= self.sends_per_hour:
-            oldest = self.redis.zrange(key, 0, 0, withscores=True)
-            raise IdentityError(
-                "identity_send_throttled",
-                math.ceil(3600 - (now - float(oldest[0][1]))),
+        try:
+            reserve_send(
+                self.redis, key, now, self.send_cooldown_seconds, self.sends_per_hour
             )
-        self.redis.zadd(key, {f"{now}:{secrets.token_hex(4)}": now})
-        self.redis.expire(key, 3600)
+        except SendThrottled as exc:
+            raise IdentityError("identity_send_throttled", exc.retry_after) from exc
 
     # --- tokens -----------------------------------------------------------
 
@@ -529,8 +518,8 @@ class IdentityService:
         normalized = normalize(kind, value)
         self._check_send_limit(kind, normalized, IdentityTokenPurpose.AUTHENTICATE)
         challenge = secrets.token_urlsafe(TOKEN_BYTES) if numeric_code else None
-        if challenge:
-            self._register_challenge(normalized, challenge)
+        if challenge and self.redis is None:
+            raise IdentityError("identity_token_invalid")
         if allowed_email is not None and not allowed_email(normalized):
             return challenge
         code = f"{secrets.randbelow(100_000):05d}" if challenge else None
@@ -561,6 +550,9 @@ class IdentityService:
                 locale=locale,
             )
         )
+        # A failed resend must leave the previously delivered code usable.
+        if challenge:
+            self._register_challenge(normalized, challenge)
         return challenge
 
     def complete_authentication(

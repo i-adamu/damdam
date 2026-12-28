@@ -12,6 +12,7 @@ from sqlmodel import Session, col, select
 
 from app.auth.models import AccountSource, Locale, Platform, RefreshToken, User
 from app.auth.schemas import to_e164
+from app.auth.send_limits import SendThrottled, TransactionStore, reserve_send
 from app.auth.tokens import TokenService
 from app.config import Settings
 from app.identity.models import AccountIdentifier, IdentifierKind
@@ -24,28 +25,12 @@ class FailoverScheduler(Protocol):
     ) -> None: ...
 
 
-class RedisClient(Protocol):
+class RedisClient(TransactionStore, Protocol):
     def get(self, name: str) -> str | None: ...
 
     def set(self, name: str, value: str, ex: int, nx: bool = False) -> object: ...
 
     def delete(self, *names: str) -> int: ...
-
-    def zremrangebyscore(self, name: str, minimum: object, maximum: object) -> int: ...
-
-    def zrevrange(
-        self, name: str, start: int, end: int, withscores: bool
-    ) -> list[tuple[str, float]]: ...
-
-    def zrange(
-        self, name: str, start: int, end: int, withscores: bool
-    ) -> list[tuple[str, float]]: ...
-
-    def zcard(self, name: str) -> int: ...
-
-    def zadd(self, name: str, mapping: dict[str, float]) -> int: ...
-
-    def expire(self, name: str, time: int) -> bool: ...
 
 
 class OTPError(Exception):
@@ -139,23 +124,16 @@ class OTPService:
     def _check_request_limit(self, phone_number: str, scope: str) -> None:
         now = self.clock().timestamp()
         key = self._rate_key(phone_number, scope)
-        cutoff = now - 3600
-        self.redis.zremrangebyscore(key, "-inf", cutoff)
-        most_recent = self.redis.zrevrange(key, 0, 0, withscores=True)
-        if most_recent:
-            elapsed = now - float(most_recent[0][1])
-            if elapsed < self.settings.otp_resend_cooldown_seconds:
-                raise OTPError(
-                    "rate_limited",
-                    math.ceil(self.settings.otp_resend_cooldown_seconds - elapsed),
-                )
-        if self.redis.zcard(key) >= self.settings.otp_requests_per_hour:
-            oldest = self.redis.zrange(key, 0, 0, withscores=True)
-            retry_after = math.ceil(3600 - (now - float(oldest[0][1])))
-            raise OTPError("rate_limited", retry_after)
-        member = f"{now}:{uuid4()}"
-        self.redis.zadd(key, {member: now})
-        self.redis.expire(key, 3600)
+        try:
+            reserve_send(
+                self.redis,
+                key,
+                now,
+                self.settings.otp_resend_cooldown_seconds,
+                self.settings.otp_requests_per_hour,
+            )
+        except SendThrottled as exc:
+            raise OTPError("rate_limited", exc.retry_after) from exc
 
     def request(
         self,
