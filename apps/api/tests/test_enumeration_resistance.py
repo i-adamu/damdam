@@ -157,3 +157,49 @@ def test_rate_limiting_applies_equally_to_known_numbers(
             otp_service.request(session, KNOWN)
     assert exc.value.code == "rate_limited"
     assert IdentifierKind.EMAIL is not None  # module import guard
+
+
+@pytest.mark.parametrize("channel", ["phone", "email"])
+def test_simultaneous_sends_reserve_only_one_slot(
+    channel, redis_client, clock, otp_service, monkeypatch
+):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from app.identity.delivery import RecordingDeliveryTransport
+    from app.identity.models import IdentityTokenPurpose
+    from app.identity.service import IdentityError, IdentityService
+
+    email = IdentityService(
+        RecordingDeliveryTransport(), clock=clock, redis=redis_client
+    )
+    start = Barrier(2)
+    reads = Barrier(2)
+    count = redis_client.zcard
+
+    def simultaneous_reads(key):
+        # Force a race if a client checks the count outside its transaction.
+        result = count(key)
+        reads.wait(timeout=5)
+        return result
+
+    monkeypatch.setattr(redis_client, "zcard", simultaneous_reads)
+
+    def request(_):
+        start.wait(timeout=5)
+        try:
+            if channel == "phone":
+                otp_service._check_request_limit(KNOWN, "signup")
+            else:
+                email._check_send_limit(
+                    IdentifierKind.EMAIL,
+                    "tester@example.test",
+                    IdentityTokenPurpose.AUTHENTICATE,
+                )
+        except (OTPError, IdentityError) as exc:
+            return exc.retry_after
+        return 0
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        retries = sorted(pool.map(request, range(2)))
+    assert retries == [0, 30 if channel == "phone" else 60]

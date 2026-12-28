@@ -12,7 +12,7 @@ Three rules govern everything here:
 """
 
 import hashlib
-import math
+import re
 import secrets
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
@@ -30,6 +30,7 @@ from app.auth.models import (
     UserStatus,
     utc_now,
 )
+from app.auth.send_limits import SendThrottled, reserve_send
 from app.identity.delivery import DeliveryRequest, DeliveryTransport
 from app.identity.models import (
     AccountIdentifier,
@@ -39,6 +40,8 @@ from app.identity.models import (
 )
 
 TOKEN_BYTES = 32
+CODE_SECONDS = 300
+CODE_ATTEMPTS = 3
 
 
 class IdentityError(Exception):
@@ -110,23 +113,12 @@ class IdentityService:
         # nothing, and sharing one would stop someone linking an address and
         # then recovering with it.
         key = f"identity:sends:{purpose.value}:{kind.value}:{value}"
-        self.redis.zremrangebyscore(key, "-inf", now - 3600)
-        recent = self.redis.zrevrange(key, 0, 0, withscores=True)
-        if recent:
-            elapsed = now - float(recent[0][1])
-            if elapsed < self.send_cooldown_seconds:
-                raise IdentityError(
-                    "identity_send_throttled",
-                    math.ceil(self.send_cooldown_seconds - elapsed),
-                )
-        if self.redis.zcard(key) >= self.sends_per_hour:
-            oldest = self.redis.zrange(key, 0, 0, withscores=True)
-            raise IdentityError(
-                "identity_send_throttled",
-                math.ceil(3600 - (now - float(oldest[0][1]))),
+        try:
+            reserve_send(
+                self.redis, key, now, self.send_cooldown_seconds, self.sends_per_hour
             )
-        self.redis.zadd(key, {f"{now}:{secrets.token_hex(4)}": now})
-        self.redis.expire(key, 3600)
+        except SendThrottled as exc:
+            raise IdentityError("identity_send_throttled", exc.retry_after) from exc
 
     # --- tokens -----------------------------------------------------------
 
@@ -143,8 +135,13 @@ class IdentityService:
         kind: IdentifierKind,
         value: str,
         locale: Locale,
+        *,
+        numeric_proof: str | None = None,
     ) -> str:
-        raw = secrets.token_urlsafe(TOKEN_BYTES)
+        raw = numeric_proof or secrets.token_urlsafe(TOKEN_BYTES)
+        ttl = self.token_ttl
+        if numeric_proof:
+            ttl = min(ttl, timedelta(seconds=CODE_SECONDS))
         session.add(
             IdentityToken(
                 user_id=user.id if user else None,
@@ -154,7 +151,7 @@ class IdentityService:
                 target_value=value,
                 requested_locale=locale.value,
                 token_hash=self._hash(raw),
-                expires_at=self.clock() + self.token_ttl,
+                expires_at=self.clock() + ttl,
             )
         )
         session.flush()
@@ -463,6 +460,46 @@ class IdentityService:
 
     # --- passwordless email authentication --------------------------------
 
+    def _register_challenge(self, address: str, challenge: str) -> None:
+        if self.redis is None:
+            raise IdentityError("identity_token_invalid")
+        # Neither store the browser secret nor expose it to the mail provider.
+        recipient = self._hash(address)
+        digest = self._hash(challenge)
+        with self.redis.pipeline() as pipe:
+            pipe.set(f"identity:challenge:{digest}", recipient, ex=CODE_SECONDS)
+            pipe.set(f"identity:latest:{recipient}", digest, ex=CODE_SECONDS)
+            pipe.execute()
+
+    def _reserve_guess(self, proof: str, moment: datetime) -> None:
+        if self.redis is None or not re.fullmatch(
+            r"[A-Za-z0-9_-]{43}\.[0-9]{5}", proof
+        ):
+            raise IdentityError("identity_token_invalid")
+        digest = self._hash(proof.split(".", 1)[0])
+        recipient = self.redis.get(f"identity:challenge:{digest}")
+        if not recipient:
+            raise IdentityError("identity_token_invalid")
+        latest = f"identity:latest:{recipient}"
+        guesses = f"identity:guesses:{recipient}"
+        now = moment.timestamp()
+
+        # Commit before checking the proof. A bad guess rolls back SQL but must
+        # still spend an attempt, including when multiple workers race.
+        def reserve(pipe: Any) -> None:
+            if (
+                pipe.get(latest) != digest
+                or pipe.zcount(guesses, f"({now - CODE_SECONDS}", "+inf")
+                >= CODE_ATTEMPTS
+            ):
+                raise IdentityError("identity_token_invalid")
+            pipe.multi()
+            pipe.zremrangebyscore(guesses, "-inf", now - CODE_SECONDS)
+            pipe.zadd(guesses, {secrets.token_hex(16): now})
+            pipe.expire(guesses, CODE_SECONDS)
+
+        self.redis.transaction(reserve, latest, guesses)
+
     def request_authentication(
         self,
         session: Session,
@@ -471,16 +508,21 @@ class IdentityService:
         locale: Locale = Locale.EN,
         *,
         allowed_email: Callable[[str], bool] | None = None,
-    ) -> None:
-        """Send a uniform magic link for both signup and login.
+        numeric_code: bool = False,
+    ) -> str | None:
+        """Send a uniform sign-in message for both signup and login.
 
         Unlike recovery, authentication must deliver for an unknown address:
         proving that address is how a new email-first account is created.
         """
         normalized = normalize(kind, value)
         self._check_send_limit(kind, normalized, IdentityTokenPurpose.AUTHENTICATE)
+        challenge = secrets.token_urlsafe(TOKEN_BYTES) if numeric_code else None
+        if challenge and self.redis is None:
+            raise IdentityError("identity_token_invalid")
         if allowed_email is not None and not allowed_email(normalized):
-            return
+            return challenge
+        code = f"{secrets.randbelow(100_000):05d}" if challenge else None
         identifier = session.exec(
             select(AccountIdentifier).where(
                 AccountIdentifier.kind == kind,
@@ -497,16 +539,21 @@ class IdentityService:
             kind,
             normalized,
             locale,
+            numeric_proof=f"{challenge}.{code}" if challenge else None,
         )
         self.transport.send(
             DeliveryRequest(
                 kind=kind,
                 value=normalized,
                 purpose=IdentityTokenPurpose.AUTHENTICATE,
-                token=raw,
+                token=code or raw,
                 locale=locale,
             )
         )
+        # A failed resend must leave the previously delivered code usable.
+        if challenge:
+            self._register_challenge(normalized, challenge)
+        return challenge
 
     def complete_authentication(
         self,
@@ -523,6 +570,9 @@ class IdentityService:
         the winning account, so two clicks cannot create two owners.
         """
         moment = now or self.clock()
+        # Legacy URL-safe tokens never contain a dot.
+        if "." in raw:
+            self._reserve_guess(raw, moment)
         token = self._consume(session, raw, IdentityTokenPurpose.AUTHENTICATE, moment)
         if token.target_kind is not IdentifierKind.EMAIL or (
             allowed_email is not None and not allowed_email(token.target_value)

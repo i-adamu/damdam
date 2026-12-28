@@ -1,6 +1,5 @@
 """Resend delivery for DamDam one-time identity codes."""
 
-import hashlib
 import re
 from html import escape
 
@@ -70,6 +69,14 @@ class ResendIdentityTransport:
             else "Never share this code. If you didn’t request it, ignore this email."
         )
         token = request.token
+        if request.purpose is IdentityTokenPurpose.AUTHENTICATE and len(token) == 5:
+            intro = (
+                "Saisissez ce code dans l’onglet DamDam où vous l’avez demandé. "
+                "Il expire dans 5 minutes."
+                if french
+                else "Enter this code in the DamDam tab where you requested it. "
+                "It expires in 5 minutes."
+            )
         body = {
             "from": cfg.resend_from_email,
             "to": [request.value],
@@ -81,13 +88,12 @@ class ResendIdentityTransport:
                 f"<p>{escape(caution)}</p>"
             ),
         }
-        digest = hashlib.sha256(token.encode()).hexdigest()
         try:
             response = httpx.post(
                 "https://api.resend.com/emails",
                 headers={
                     "Authorization": f"Bearer {cfg.resend_api_key}",
-                    "Idempotency-Key": f"identity-{digest}",
+                    "Idempotency-Key": f"identity-{request.delivery_id.hex}",
                 },
                 json=body,
                 timeout=cfg.notification_timeout_seconds,

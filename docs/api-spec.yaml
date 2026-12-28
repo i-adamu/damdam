@@ -353,7 +353,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/EmailIdentifierRequest'
+              $ref: '#/components/schemas/EmailLoginRequest'
         required: true
       responses:
         '200':
@@ -361,7 +361,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IdentityMessageResponse'
+                $ref: '#/components/schemas/EmailLoginResponse'
         '422':
           description: Validation Error
           content:
@@ -6701,6 +6701,38 @@ components:
       required:
       - email
       title: EmailIdentifierRequest
+    EmailLoginRequest:
+      properties:
+        email:
+          type: string
+          maxLength: 255
+          minLength: 3
+          title: Email
+        locale:
+          $ref: '#/components/schemas/Locale'
+          default: en
+        numeric_code:
+          type: boolean
+          title: Numeric Code
+          default: false
+      type: object
+      required:
+      - email
+      title: EmailLoginRequest
+    EmailLoginResponse:
+      properties:
+        message:
+          type: string
+          title: Message
+        challenge:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Challenge
+      type: object
+      required:
+      - message
+      title: EmailLoginResponse
     EsimDownloadResponse:
       properties:
         status:

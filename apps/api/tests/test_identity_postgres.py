@@ -520,3 +520,33 @@ def test_the_raw_token_is_never_stored(session, service, transport):
     assert stored.token_hash != raw
     assert raw not in stored.token_hash
     assert stored.purpose is IdentityTokenPurpose.VERIFY_IDENTIFIER
+
+
+def test_numeric_login_concurrent_guesses_share_one_limit(
+    engine, session, transport, redis_client, monkeypatch
+):
+    service = IdentityService(transport, redis=redis_client, clock=lambda: NOW)
+    challenge = service.request_authentication(
+        session, IdentifierKind.EMAIL, "pilot@example.test", numeric_code=True
+    )
+    session.commit()
+    wrong = "00001" if transport.last_token() == "00000" else "00000"
+    barrier = Barrier(6)
+    checked = []
+    consume = service._consume
+
+    def count_check(*args):
+        checked.append(True)
+        return consume(*args)
+
+    monkeypatch.setattr(service, "_consume", count_check)
+
+    def guess(_):
+        with Session(engine) as worker:
+            barrier.wait(timeout=10)
+            with pytest.raises(IdentityError, match="identity_token_invalid"):
+                service.complete_authentication(worker, f"{challenge}.{wrong}")
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        list(pool.map(guess, range(6)))
+    assert len(checked) == 3

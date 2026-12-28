@@ -30,7 +30,7 @@ vi.mock("@/lib/callingClient", async () => {
 });
 
 vi.mock("@/lib/consumerAuth", () => ({
-  requestConsumerSignIn: vi.fn(async () => undefined),
+  requestConsumerSignIn: vi.fn(async () => "challenge"),
   confirmConsumerSignIn: vi.fn(async () => undefined),
 }));
 
@@ -329,6 +329,14 @@ describe("AC-48.3 — what the surface says", () => {
       "someone@example.test",
       "en",
     );
+    const input = screen.getByTestId("calls-token") as HTMLInputElement;
+    expect(input.inputMode).toBe("numeric");
+    expect(input.autocomplete).toBe("one-time-code");
+    fireEvent.change(input, { target: { value: "12abc" } });
+    expect(input.checkValidity()).toBe(false);
+    fireEvent.change(input, { target: { value: "00123" } });
+    fireEvent.click(screen.getByTestId("calls-confirm"));
+    await waitFor(() => expect(auth.confirmConsumerSignIn).toHaveBeenCalledWith("challenge", "00123"));
   });
 
   it("requests the sign-in message in the selected locale", async () => {

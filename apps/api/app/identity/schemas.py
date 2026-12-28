@@ -28,6 +28,10 @@ class EmailIdentifierRequest(BaseModel):
         return normalized
 
 
+class EmailLoginRequest(EmailIdentifierRequest):
+    numeric_code: bool = False
+
+
 class IdentityTokenRequest(BaseModel):
     token: str = Field(min_length=16, max_length=256)
 
@@ -41,6 +45,10 @@ class IdentityMessageResponse(BaseModel):
     """
 
     message: str
+
+
+class EmailLoginResponse(IdentityMessageResponse):
+    challenge: str | None = None
 
 
 class RecoverySessionResponse(BaseModel):

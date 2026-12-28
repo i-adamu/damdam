@@ -509,11 +509,11 @@
       "intro": "Calling uses your personal DamDam account. An operator or staff sign-in does not open this page.",
       "emailLabel": "Email address",
       "send": "Email me a sign-in code",
-      "sent": "We sent a sign-in code to that address if an account exists.",
+      "sent": "Check your email and enter the latest code in this tab within 5 minutes.",
       "connectionFailed": "Could not reach DamDam. Check your connection, reload this page and sign in again if prompted.",
-      "codeLabel": "Sign-in code",
+      "codeLabel": "5-digit sign-in code",
       "confirm": "Sign in",
-      "failed": "That sign-in code did not work. Request a new one.",
+      "failed": "Check the latest code. After 3 attempts, wait 5 minutes and request a new code.",
       "signOut": "Sign out"
     },
     "input": {

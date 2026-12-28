@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from typing import Protocol
+from uuid import UUID, uuid4
 
 from app.auth.models import Locale
 from app.identity.models import IdentifierKind, IdentityTokenPurpose
@@ -14,6 +15,7 @@ class DeliveryRequest:
     purpose: IdentityTokenPurpose
     token: str
     locale: Locale
+    delivery_id: UUID = field(default_factory=uuid4, compare=False)
 
 
 class DeliveryTransport(Protocol):

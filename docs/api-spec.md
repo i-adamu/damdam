@@ -1318,6 +1318,18 @@ authenticated user is attempting to link. Recovery delivers only for an
 existing verified identifier. These distinctions do not change the public response
 and cannot be used to enumerate accounts.
 
+### Browser dialer sign-in
+
+The dialer includes `"numeric_code": true` in the email login request. The
+generic response also includes an opaque `challenge` for every address.
+Keep it in the requesting tab. Submit `{"token":"<challenge>.<code>"}` to
+login confirmation, preserving leading zeros in the five ASCII digits.
+Only the latest numeric request for that address is valid. Codes expire
+after five minutes. Three confirmation attempts per address are allowed
+in a rolling five-minute window, including across resends. The existing
+send cooldown and hourly limit still apply. Without the flag, clients
+continue to use the existing email token flow.
+
 ### Token semantics
 
 Tokens are single-use, expiring and **purpose-bound**. A verification token
